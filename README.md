@@ -4,6 +4,15 @@ A production-style, beginner-friendly REST API built with **Python** and **FastA
 
 It uses a clean, thread-safe in-memory store (`app/storage.py`) so you can run, test, lint, and containerize the service locally without needing an external database.
 
+## CI/CD & Docker Architecture
+
+![Task Manager REST API — CI/CD & Docker Architecture](docs/architecture.jpg)
+
+1. **GitHub Trigger**: A `push` or `pull_request` to `main` triggers the pipeline.
+2. **CI Quality Gate (`python-testing`)**: Runs on `ubuntu-latest` with Python 3.12 and pip caching, enforcing **Ruff** linting/formatting and **pytest** unit tests.
+3. **CD Container Build & Push (`docker-build-process`)**: Runs only after `python-testing` passes (`needs: [python-testing]`), authenticates to **GHCR (`ghcr.io`)** using `GITHUB_TOKEN`, lowercases the repository name, and pushes `:latest` on `push` events.
+4. **Runtime Container**: Runs the FastAPI service on port `8000` as a dedicated non-root user (`appuser`) with a built-in container `HEALTHCHECK`.
+
 ## Project Structure
 
 ```text
@@ -13,6 +22,8 @@ It uses a clean, thread-safe in-memory store (`app/storage.py`) so you can run, 
 │   ├── main.py            # FastAPI app and REST endpoints
 │   ├── models.py          # Pydantic request/response schemas
 │   └── storage.py         # Thread-safe in-memory task store
+├── docs/
+│   └── architecture.jpg   # CI/CD & Docker architecture diagram
 ├── tests/
 │   ├── __init__.py
 │   └── test_api.py        # pytest unit tests
@@ -161,11 +172,42 @@ docker compose down
 
 ---
 
-## Practicing GitHub Actions
+## Building Your Own GitHub Actions Workflow (`.yml`)
 
-No `.github/workflows` files are included in this repository so you can design and write your own CI/CD pipeline from scratch. Typical pipeline stages for this repo include:
-1. Checkout code & set up Python 3.12
-2. Install `requirements-dev.txt`
-3. Run `ruff check .` and `ruff format --check .`
-4. Run `pytest`
-5. Build the Docker image (`docker build -t task-manager-api .`)
+If you want to build or customize a GitHub Actions CI/CD `.yml` file for this project (for example, in `.github/workflows/docker-publish.yml`), here is the step-by-step checklist of what to configure:
+
+### 1. Choose Triggers (`on`)
+- Trigger on both `push` and `pull_request` targeting `main`.
+- Running CI on pull requests catches lint and test failures before merging, while pushing images only on `push` prevents unmerged PRs from overwriting your `latest` tag.
+
+### 2. Define Registry Environment Variables (`env`)
+- Set `REGISTRY: ghcr.io` to publish to **GitHub Container Registry (GHCR)**.
+- **Important GHCR gotcha**: GHCR requires image names to be **all lowercase**. If your GitHub username or repository name contains uppercase letters, lowercase `GITHUB_REPOSITORY` in a shell step (e.g., `${GITHUB_REPOSITORY,,}`) before tagging/pushing.
+
+### 3. Add Job 1: CI Quality Gate (`python-testing`)
+Run this job on `ubuntu-latest` with the following steps:
+1. **Checkout code** (`actions/checkout@v4`).
+2. **Set up Python 3.12** (`actions/setup-python`) with `cache: "pip"` to speed up repeat runs.
+3. **Install dependencies**: `pip install -r requirements-dev.txt` (this automatically pulls in `requirements.txt` as well).
+4. **Lint & format check**:
+   - `ruff check .`
+   - `ruff format --check .`
+5. **Run unit tests**:
+   - `pytest`
+
+### 4. Add Job 2: Docker Build & Push (`docker-build-process`)
+1. **Gate on CI**: Add `needs: [python-testing]` so broken code is never built or published.
+2. **Set least-privilege permissions**:
+   - `contents: read` (to checkout the repo)
+   - `packages: write` (to push images to GHCR)
+3. **Authenticate to GHCR**: Use `docker/login-action` with `registry: ghcr.io`, `username: ${{ github.actor }}`, and `password: ${{ secrets.GITHUB_TOKEN }}` — no external Docker Hub credentials required.
+4. **Build and push safely**: Use `docker/build-push-action` with `context: .` and guard the push with `if: github.event_name == 'push'` (or `push: ${{ github.event_name == 'push' }}` if you also want PRs to verify the `Dockerfile` builds without pushing).
+5. **Tagging**: Publish `ghcr.io/<owner>/<repo>:latest` (and optionally also tag with `${{ github.sha }}` for immutable rollback tags).
+
+### 5. Verify Repository Package Settings
+- In your GitHub repo: **Settings → Actions → General → Workflow permissions**, ensure workflows have read/write permissions (or rely on the explicit `permissions:` block in the job).
+- After the first push to `main`, check the **Packages** tab on your GitHub profile/repo and pull your image locally:
+  ```bash
+  docker pull ghcr.io/<your-username>/<your-repo>:latest
+  docker run --rm -p 8000:8000 ghcr.io/<your-username>/<your-repo>:latest
+  ```
