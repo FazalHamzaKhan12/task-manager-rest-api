@@ -5,12 +5,14 @@ from fastapi import FastAPI, HTTPException, status
 from app.models import DeleteResponse, HealthResponse, RootResponse, Task, TaskCreate
 from app.storage import task_store
 
+API_VERSION = "1.1.0"
+
 app = FastAPI(
     title="Task Manager REST API",
     description=(
         "A beginner-friendly, production-style FastAPI service for practicing Docker and CI."
     ),
-    version="1.0.0",
+    version=API_VERSION,
 )
 
 
@@ -19,6 +21,7 @@ def read_root() -> RootResponse:
     """Return basic API metadata and helpful links."""
     return RootResponse(
         message="Welcome to the Task Manager REST API",
+        version=API_VERSION,
         docs="/docs",
         health="/health",
     )

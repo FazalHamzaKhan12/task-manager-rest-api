@@ -28,6 +28,7 @@ class RootResponse(BaseModel):
     """Response model for the root endpoint."""
 
     message: str
+    version: str
     docs: str
     health: str
 

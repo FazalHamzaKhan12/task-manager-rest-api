@@ -24,6 +24,7 @@ def test_read_root() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "message": "Welcome to the Task Manager REST API",
+        "version": "1.1.0",
         "docs": "/docs",
         "health": "/health",
     }
